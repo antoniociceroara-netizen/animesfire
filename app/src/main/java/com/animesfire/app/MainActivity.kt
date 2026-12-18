@@ -132,6 +132,23 @@ class MainActivity : AppCompatActivity() {
                     view?.evaluateJavascript(tvDialogFocusScript, null)
                     view?.evaluateJavascript(adBlockScript, null)
                     view?.evaluateJavascript(tvDpadScript, null)
+                    view?.evaluateJavascript(
+                        """(function() {
+                          let attempts = 0;
+                          function focusPendingPlayer() {
+                            let pending = false;
+                            try { pending = sessionStorage.getItem('__animeFireFocusPlayer') === '1'; } catch (_) {}
+                            if (!pending) return;
+                            if (window.__animeFireFocusPlayer && window.__animeFireFocusPlayer()) {
+                              try { sessionStorage.removeItem('__animeFireFocusPlayer'); } catch (_) {}
+                              return;
+                            }
+                            if (++attempts < 10) setTimeout(focusPendingPlayer, 500);
+                          }
+                          setTimeout(focusPendingPlayer, 500);
+                        })()""",
+                        null
+                    )
                 }
 
                 override fun shouldInterceptRequest(
@@ -535,96 +552,142 @@ class MainActivity : AppCompatActivity() {
         best.scrollIntoView({block:'nearest', inline:'nearest'});
         return true;
       }
-      function focusEpisodeAfter(control) {
+      const episodeLabel = /(?:^|\b)(?:ep(?:is[oó]dio)?|episode|cap[ií]tulo|chapter)\s*\.?\s*\d+/i;
+      function elementText(el) {
+        return ((el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '') + ' ' +
+          (el.getAttribute('data-episode') || '')).replace(/\s+/g, ' ').trim();
+      }
+      function focusElement(el) {
+        if (!el) return false;
+        if (el.tabIndex < 0) el.tabIndex = 0;
+        el.focus();
+        el.scrollIntoView({block:'center', inline:'nearest'});
+        return document.activeElement === el;
+      }
+      function episodeTargets(control) {
         const controlRect = control && control.getBoundingClientRect ? control.getBoundingClientRect() : null;
-        if (controlRect) {
-          const episodeCardSelector = 'a, button, [onclick], [role="button"], li, article, div';
-          const episodeTitle = /^(?:ep\.?\s*\d+|epis[oó]dio\s*\d+|episode\s*\d+|cap[ií]tulo\s*\d+|chapter\s*\d+)\b/i;
-          const episodeCards = Array.from(document.querySelectorAll(episodeCardSelector)).filter(el => {
-            if (!visible(el) || el === control) return false;
-            const rect = el.getBoundingClientRect();
-            return rect.top >= controlRect.bottom - 8 &&
-              rect.width > 100 &&
-              episodeTitle.test((el.innerText || '').trim());
-          }).filter(el => !Array.from(el.children).some(child =>
-            episodeTitle.test((child.innerText || '').trim())
-          ));
-          if (episodeCards.length) {
-            episodeCards.sort((a, b) => {
-              const first = a.getBoundingClientRect();
-              const second = b.getBoundingClientRect();
-              return Math.abs(first.top - second.top) > 20
-                ? first.top - second.top
-                : first.left - second.left;
+        const clickables = Array.from(document.querySelectorAll(
+          'a[href], button, [onclick], [role="button"], [role="option"], [tabindex], [data-episode]'
+        )).filter(el => {
+          if (!visible(el) || el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+          if (controlRect && el === control) return false;
+          const text = elementText(el);
+          if (!episodeLabel.test(text)) return false;
+          if (!controlRect) return true;
+          const rect = el.getBoundingClientRect();
+          return rect.top >= controlRect.bottom - 8 && rect.width > 20 && rect.height > 8;
+        });
+        return clickables.filter(el => !clickables.some(other => other !== el && el.contains(other) &&
+          other.getBoundingClientRect().width >= 20));
+      }
+      function focusFirstEpisode(control) {
+        const targets = episodeTargets(control);
+        if (!targets.length) return false;
+        targets.sort((a, b) => {
+          const first = a.getBoundingClientRect();
+          const second = b.getBoundingClientRect();
+          return Math.abs(first.top - second.top) > 20 ? first.top - second.top : first.left - second.left;
+        });
+        return focusElement(targets[0]);
+      }
+      function focusPlayer() {
+        const frames = Array.from(document.querySelectorAll('iframe')).filter(frame => {
+          if (!visible(frame)) return false;
+          const container = frame.closest('[class], [id]');
+          const label = ((frame.title || '') + ' ' + (frame.src || '') + ' ' +
+            (container ? (container.id || '') + ' ' + container.className : '')).toLowerCase();
+          return /player|video|embed|stream|watch/.test(label);
+        });
+        const videos = Array.from(document.querySelectorAll('video')).filter(visible);
+        const largeFrame = Array.from(document.querySelectorAll('iframe')).filter(frame => {
+          if (!visible(frame)) return false;
+          const rect = frame.getBoundingClientRect();
+          return rect.width >= 200 && rect.height >= 120;
+        }).sort((a, b) => {
+          const first = a.getBoundingClientRect();
+          const second = b.getBoundingClientRect();
+          return second.width * second.height - first.width * first.height;
+        })[0];
+        const player = videos[0] || frames[0] || largeFrame;
+        if (!player) return false;
+        if (player.tagName === 'VIDEO') {
+          player.controls = true;
+          player.autoplay = true;
+          player.playsInline = true;
+          const playback = player.play();
+          if (playback && playback.catch) {
+            playback.catch(() => {
+              player.muted = true;
+              player.play().catch(() => {});
             });
-            let episode = episodeCards[0];
-            const clickTarget = episode.closest('a, button, [onclick], [role="button"]');
-            if (clickTarget) episode = clickTarget;
-            if (episode.tabIndex < 0) episode.tabIndex = 0;
-            episode.focus();
-            episode.scrollIntoView({block:'center', inline:'nearest'});
-            return true;
+          }
+        } else {
+          player.setAttribute('allow', ((player.getAttribute('allow') || '') + '; autoplay').replace(/^;\s*/, ''));
+          player.setAttribute('allowfullscreen', '');
+          if (!player.dataset.animeFireAutoplaySet) {
+            try {
+              const url = new URL(player.src, location.href);
+              if (!url.searchParams.has('autoplay')) {
+                url.searchParams.set('autoplay', '1');
+                player.dataset.animeFireAutoplaySet = 'true';
+                player.src = url.toString();
+              }
+            } catch (_) {}
           }
         }
-        const episodeSelector = 'a[href], button, [onclick], [role="button"], [role="option"], li, [tabindex], [data-episode], [class*="ep-item" i], [class*="episode" i], [class*="episodio" i], [class*="chapter" i], [class*="capitulo" i]';
-        const episodeContainers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i], [id*="ep-list" i], [class*="ep-list" i]')).filter(visible);
-        const episodeItems = episodeContainers.flatMap(container => Array.from(container.querySelectorAll(episodeSelector)).filter(el => visible(el) && !el.disabled));
-        if (episodeItems.length) {
-          const first = episodeItems.find(el => !el.matches('li') || !el.querySelector(episodeSelector)) || episodeItems[0];
-          if (first.tabIndex < 0) first.tabIndex = 0;
-          first.focus();
-          first.scrollIntoView({block:'center', inline:'nearest'});
-          return true;
-        }
-        if (!controlRect) return false;
-        const nearby = candidates(document).filter(el => {
-          const text = (el.innerText || el.getAttribute('aria-label') || '').trim();
-          const rect = el.getBoundingClientRect();
-          return rect.top >= controlRect.bottom - 8 && /epis[oó]dio|episode|cap[ií]tulo|chapter|^(ep\.?\s*)?\d+\b/i.test(text);
-        });
-        const fallback = nearby[0] || candidates(document).find(el => {
-          const rect = el.getBoundingClientRect();
-          return rect.top >= controlRect.bottom - 8 && rect.top < controlRect.bottom + window.innerHeight * 0.75;
-        });
-        if (!fallback) return false;
-        fallback.focus();
-        fallback.scrollIntoView({block:'center', inline:'nearest'});
-        return true;
+        return focusElement(player);
+      }
+      window.__animeFireFocusPlayer = focusPlayer;
+      function isEpisodeControl(el) {
+        return !!(el && episodeLabel.test(elementText(el)));
       }
       function isSeasonControl(el) {
         if (!el) return false;
-        const text = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + ' ' + (el.id || '') + ' ' + (el.className || '')).toLowerCase();
+        const label = el.labels ? Array.from(el.labels).map(item => item.innerText || '').join(' ') : '';
+        const options = el.tagName === 'SELECT'
+          ? Array.from(el.options).map(option => option.text || '').join(' ')
+          : '';
+        const text = [elementText(el), el.value || '', el.id || '', el.className || '', label, options]
+          .join(' ').toLowerCase();
         return /temporada|season/.test(text);
+      }
+      let pendingSeasonControl = null;
+      let seasonFocusAttempts = 0;
+      function scheduleEpisodeFocus(control) {
+        pendingSeasonControl = control;
+        seasonFocusAttempts = 0;
+        const retry = () => {
+          if (pendingSeasonControl !== control || !control.isConnected) return;
+          if (focusFirstEpisode(control)) {
+            pendingSeasonControl = null;
+            return;
+          }
+          seasonFocusAttempts++;
+          if (seasonFocusAttempts < 8) setTimeout(retry, 400);
+        };
+        setTimeout(retry, 150);
       }
       document.addEventListener('change', function(e) {
         if (e.target && isSeasonControl(e.target)) {
-          [250, 600, 1100].forEach(delay => setTimeout(() => focusEpisodeAfter(e.target), delay));
+          scheduleEpisodeFocus(e.target);
         }
       }, true);
-      let seasonMenuControl = null;
       document.addEventListener('click', function(e) {
         const el = e.target && e.target.closest ? e.target.closest(selector) : null;
         if (!el) return;
-        if (seasonMenuControl && el !== seasonMenuControl &&
-            (menus().some(menu => menu.contains(el)) || isSeasonControl(el))) {
-          const control = seasonMenuControl;
-          seasonMenuControl = null;
-          [250, 600, 1100].forEach(delay => setTimeout(() => focusEpisodeAfter(control), delay));
-          return;
+        if (isSeasonControl(el) && el.tagName !== 'SELECT') {
+          setTimeout(() => {
+            if (!menus().some(menu => menu.contains(el))) scheduleEpisodeFocus(el);
+          }, 300);
         }
-        if (isSeasonControl(el)) {
-          seasonMenuControl = el;
+        if (isEpisodeControl(el)) {
+          try { sessionStorage.setItem('__animeFireFocusPlayer', '1'); } catch (_) {}
+          [500, 1000, 1800].forEach(delay => setTimeout(focusPlayer, delay));
         }
       }, true);
       document.addEventListener('keydown', function(e) {
         const active = document.activeElement;
-        if (active && active.tagName === 'SELECT') {
-          if (e.key === 'ArrowDown' && isSeasonControl(active) && focusEpisodeAfter(active)) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-          return;
-        }
+        if (active && active.tagName === 'SELECT') return;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
         if (e.key === 'Enter' || e.key === ' ') {
           if (active && active.tagName === 'VIDEO') {
@@ -641,6 +704,8 @@ class MainActivity : AppCompatActivity() {
           return;
         }
         if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        if (active && (active.tagName === 'IFRAME' || active.tagName === 'VIDEO' ||
+            active.closest && active.closest('[class*="player" i], [id*="player" i], .video-js, .plyr'))) return;
         const openMenus = menus();
         if (openMenus.length && openMenus.some(menu => menu.contains(active))) {
           if (moveFocus(e.key, openMenus[openMenus.length - 1])) {
@@ -648,6 +713,12 @@ class MainActivity : AppCompatActivity() {
             e.stopPropagation();
             return;
           }
+        }
+        if (e.key === 'ArrowDown' && isSeasonControl(active) &&
+            openMenus.length === 0 && focusFirstEpisode(active)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
         }
         if (moveFocus(e.key, document)) {
           e.preventDefault();

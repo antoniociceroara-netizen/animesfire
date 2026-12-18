@@ -22,8 +22,8 @@ android {
         applicationId = "com.animesfire.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.0.19"
+        versionCode = 18
+        versionName = "1.0.20"
     }
 
     if (releaseSigningConfigured) {
