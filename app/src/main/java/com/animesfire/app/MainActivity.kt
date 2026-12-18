@@ -536,6 +536,36 @@ class MainActivity : AppCompatActivity() {
         return true;
       }
       function focusEpisodeAfter(control) {
+        const controlRect = control && control.getBoundingClientRect ? control.getBoundingClientRect() : null;
+        if (controlRect) {
+          const episodeCardSelector = 'a, button, [onclick], [role="button"], li, article, div';
+          const episodeTitle = /^(?:ep\.?\s*\d+|epis[oó]dio\s*\d+|episode\s*\d+|cap[ií]tulo\s*\d+|chapter\s*\d+)\b/i;
+          const episodeCards = Array.from(document.querySelectorAll(episodeCardSelector)).filter(el => {
+            if (!visible(el) || el === control) return false;
+            const rect = el.getBoundingClientRect();
+            return rect.top >= controlRect.bottom - 8 &&
+              rect.width > 100 &&
+              episodeTitle.test((el.innerText || '').trim());
+          }).filter(el => !Array.from(el.children).some(child =>
+            episodeTitle.test((child.innerText || '').trim())
+          ));
+          if (episodeCards.length) {
+            episodeCards.sort((a, b) => {
+              const first = a.getBoundingClientRect();
+              const second = b.getBoundingClientRect();
+              return Math.abs(first.top - second.top) > 20
+                ? first.top - second.top
+                : first.left - second.left;
+            });
+            let episode = episodeCards[0];
+            const clickTarget = episode.closest('a, button, [onclick], [role="button"]');
+            if (clickTarget) episode = clickTarget;
+            if (episode.tabIndex < 0) episode.tabIndex = 0;
+            episode.focus();
+            episode.scrollIntoView({block:'center', inline:'nearest'});
+            return true;
+          }
+        }
         const episodeSelector = 'a[href], button, [onclick], [role="button"], [role="option"], li, [tabindex], [data-episode], [class*="ep-item" i], [class*="episode" i], [class*="episodio" i], [class*="chapter" i], [class*="capitulo" i]';
         const episodeContainers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i], [id*="ep-list" i], [class*="ep-list" i]')).filter(visible);
         const episodeItems = episodeContainers.flatMap(container => Array.from(container.querySelectorAll(episodeSelector)).filter(el => visible(el) && !el.disabled));
@@ -546,12 +576,11 @@ class MainActivity : AppCompatActivity() {
           first.scrollIntoView({block:'center', inline:'nearest'});
           return true;
         }
-        const controlRect = control && control.getBoundingClientRect ? control.getBoundingClientRect() : null;
         if (!controlRect) return false;
         const nearby = candidates(document).filter(el => {
           const text = (el.innerText || el.getAttribute('aria-label') || '').trim();
           const rect = el.getBoundingClientRect();
-          return rect.top >= controlRect.bottom - 8 && /epis[oó]dio|episode|cap[ií]tulo|chapter|^(ep\\.?\\s*)?\\d+\\b/i.test(text);
+          return rect.top >= controlRect.bottom - 8 && /epis[oó]dio|episode|cap[ií]tulo|chapter|^(ep\.?\s*)?\d+\b/i.test(text);
         });
         const fallback = nearby[0] || candidates(document).find(el => {
           const rect = el.getBoundingClientRect();
@@ -589,7 +618,14 @@ class MainActivity : AppCompatActivity() {
       }, true);
       document.addEventListener('keydown', function(e) {
         const active = document.activeElement;
-        if (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+        if (active && active.tagName === 'SELECT') {
+          if (e.key === 'ArrowDown' && isSeasonControl(active) && focusEpisodeAfter(active)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          return;
+        }
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
         if (e.key === 'Enter' || e.key === ' ') {
           if (active && active.tagName === 'VIDEO') {
             e.preventDefault();
