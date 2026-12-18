@@ -27,14 +27,42 @@ class MainActivity : AppCompatActivity() {
         "doubleclick.net",
         "googlesyndication.com",
         "adservice.google.com",
-        "popads.net",
-        "propellerads.com",
+        "googleadservices.com",
+        "googletagmanager.com",
+        "googletagservices.com",
+        "adnxs.com",
+        "adsrvr.org",
+        "adform.net",
+        "adroll.com",
+        "advertising.com",
+        "adcolony.com",
+        "appnexus.com",
+        "criteo.com",
+        "moatads.com",
+        "pubmatic.com",
+        "rubiconproject.com",
+        "casalemedia.com",
+        "contextweb.com",
+        "openx.net",
+        "adskeeper.co",
+        "adcash.com",
         "exoclick.com",
         "juicyads.com",
+        "popads.net",
+        "propellerads.com",
         "hilltopads.net",
         "mgid.com",
         "taboola.com",
-        "outbrain.com"
+        "outbrain.com",
+        "revcontent.com",
+        "vidoomy.com",
+        "betweendigital.com",
+        "smartadserver.com",
+        "serving-sys.com",
+        "scorecardresearch.com",
+        "doubleverify.com",
+        "3lift.com",
+        "sovrn.com"
     )
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -70,6 +98,7 @@ class MainActivity : AppCompatActivity() {
                     if (isBlockedAdHost(host)) return true
 
                     // Keep all web navigation inside the app, including external websites.
+                    if (isBlockedAdUrl(uri)) return true
                     return uri.scheme !in setOf("http", "https")
                 }
 
@@ -78,20 +107,23 @@ class MainActivity : AppCompatActivity() {
                     val uri = Uri.parse(url ?: return true)
                     val host = uri.host?.lowercase()
                     if (host != null && isBlockedAdHost(host)) return true
+                    if (isBlockedAdUrl(uri)) return true
                     return uri.scheme !in setOf("http", "https")
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     view?.evaluateJavascript(tvDialogFocusScript, null)
+                    view?.evaluateJavascript(adBlockScript, null)
                 }
 
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
-                    val host = request.url.host?.lowercase() ?: return null
-                    return if (isBlockedAdHost(host)) {
+                    val uri = request.url
+                    val host = uri.host?.lowercase() ?: return null
+                    return if (isBlockedAdHost(host) || isBlockedAdUrl(uri)) {
                         WebResourceResponse(
                             "text/plain",
                             "utf-8",
@@ -113,6 +145,7 @@ class MainActivity : AppCompatActivity() {
                     isUserGesture: Boolean,
                     resultMsg: Message?
                 ): Boolean {
+                    if (!isUserGesture) return false
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     val popup = WebView(this@MainActivity).apply {
                         settings.javaScriptEnabled = true
@@ -120,6 +153,11 @@ class MainActivity : AppCompatActivity() {
                         settings.setSupportMultipleWindows(false)
                         webViewClient = object : WebViewClient() {
                             private fun forward(view: WebView?, uri: Uri): Boolean {
+                                val host = uri.host?.lowercase()
+                                if ((host != null && isBlockedAdHost(host)) || isBlockedAdUrl(uri)) {
+                                    view?.post { view.destroy() }
+                                    return true
+                                }
                                 if (uri.scheme == "http" || uri.scheme == "https") {
                                     webView.loadUrl(uri.toString())
                                 }
@@ -232,6 +270,45 @@ class MainActivity : AppCompatActivity() {
       setTimeout(focusDialog, 250);
       setTimeout(focusDialog, 1000);
     })();"""
+
+    private val adBlockScript = """(function() {
+      if (window.__animeFireAdBlockInstalled) return;
+      window.__animeFireAdBlockInstalled = true;
+      const blocked = /(doubleclick|googlesyndication|googleadservices|adservice|adnxs|adsrvr|adform|adroll|advertising|adcolony|appnexus|criteo|moatads|pubmatic|rubiconproject|casalemedia|contextweb|openx|adskeeper|adcash|exoclick|juicyads|popads|propellerads|hilltopads|mgid|taboola|outbrain|revcontent|vidoomy|betweendigital|smartadserver|serving-sys|scorecardresearch|doubleverify|3lift|sovrn)/i;
+      window.open = function(url) {
+        if (!url) return null;
+        try {
+          const u = new URL(url, location.href);
+          if (blocked.test(u.hostname) || blocked.test(u.pathname)) return null;
+        } catch (_) {}
+        return null;
+      };
+      function removeAds() {
+        document.querySelectorAll('iframe, [class], [id]').forEach(el => {
+          const text = ((el.id || '') + ' ' + (el.className && el.className.baseVal ? el.className.baseVal : el.className || '')).toLowerCase();
+          if (/(^|[-_])(ad|ads|adsbox|advert|banner|sponsor|pop(ad)?)([-_]|$)/i.test(text)) {
+            if (el.tagName !== 'IFRAME' || el.src === '' || blocked.test(el.src)) el.remove();
+          }
+        });
+        document.querySelectorAll('a[href]').forEach(a => {
+          try {
+            const u = new URL(a.href, location.href);
+            if (blocked.test(u.hostname) || blocked.test(u.pathname)) {
+              a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); }, true);
+            }
+          } catch (_) {}
+        });
+      }
+      removeAds();
+      new MutationObserver(removeAds).observe(document.documentElement, {subtree:true, childList:true});
+    })();"""
+
+    private fun isBlockedAdUrl(uri: Uri): Boolean {
+        val path = uri.path?.lowercase().orEmpty()
+        val query = uri.encodedQuery?.lowercase().orEmpty()
+        val adPathPattern = Regex("(?:^|/)(?:ad[sx]?|advert|ads-banner|popunder|popup)(?:[-_/]|$)")
+        return adPathPattern.containsMatchIn(path) || adPathPattern.containsMatchIn(query)
+    }
 
     private fun isBlockedAdHost(host: String): Boolean =
         blockedAdHosts.any { blocked -> host == blocked || host.endsWith(".$blocked") }
