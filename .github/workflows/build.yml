@@ -42,6 +42,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ runner.temp }}/animesfire-release.jks
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || \
              [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
@@ -50,7 +51,20 @@ jobs:
             exit 0
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/animesfire-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > "$KEYSTORE_PATH"
+          python3 - <<'PY'
+          import os
+          import re
+          import base64
+          import hashlib
+
+          encoded = re.sub(r"[^A-Za-z0-9+/=]", "", os.environ["ANDROID_KEYSTORE_BASE64"])
+          data = base64.b64decode(encoded, validate=True)
+          digest = hashlib.sha256(data).hexdigest()
+          expected = "832d591691ac98ffba51d40ece1dc5d32bf7c4c0a5a798ae96fe805ef5f8f381"
+          if digest != expected:
+              raise SystemExit(f"ANDROID_KEYSTORE_BASE64 mismatch: received sha256 {digest}")
+          open(os.environ["KEYSTORE_PATH"], "wb").write(data)
+          PY
           keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
           echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
           echo "configured=true" >> "$GITHUB_OUTPUT"
