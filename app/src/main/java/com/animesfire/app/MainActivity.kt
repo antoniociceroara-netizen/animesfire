@@ -1,6 +1,7 @@
 package com.animesfire.app
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -16,7 +17,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -237,6 +242,59 @@ class MainActivity : AppCompatActivity() {
         } else {
             webView.restoreState(savedInstanceState)
         }
+        checkForUpdate()
+    }
+
+    private fun checkForUpdate() {
+        Thread {
+            try {
+                val connection = URL(
+                    "https://api.github.com/repos/antoniociceroara-netizen/animesfire/releases/latest"
+                ).openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@Thread
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                val release = JSONObject(response)
+                val latestVersion = release.optString("tag_name").removePrefix("v")
+                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+                val apkUrl = release.optJSONArray("assets")?.let { assets ->
+                    (0 until assets.length())
+                        .mapNotNull { assets.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                        ?.optString("browser_download_url")
+                        ?.takeIf { it.isNotBlank() }
+                } ?: release.optString("html_url")
+
+                if (compareVersions(latestVersion, currentVersion) <= 0) return@Thread
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Atualização disponível")
+                        .setMessage("Versão $latestVersion disponível. Instalada: $currentVersion.")
+                        .setNegativeButton("Depois", null)
+                        .setPositiveButton("Baixar") { _, _ ->
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                        }
+                        .show()
+                }
+            } catch (_: Exception) {
+                // Updates are optional; failure must not affect app startup.
+            }
+        }.start()
+    }
+
+    private fun compareVersions(left: String, right: String): Int {
+        val leftParts = left.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val rightParts = right.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val size = maxOf(leftParts.size, rightParts.size)
+        for (index in 0 until size) {
+            val difference = leftParts.getOrElse(index) { 0 } - rightParts.getOrElse(index) { 0 }
+            if (difference != 0) return difference
+        }
+        return 0
     }
 
     private val tvDialogFocusScript = """(function() {
