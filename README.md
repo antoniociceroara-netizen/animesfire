@@ -16,12 +16,13 @@ O workflow **Build APK** compila o APK de depuração ao enviar alterações par
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.11
+## Versão 1.0.12
 
-- `versionCode`: 9
-- `versionName`: 1.0.11
+- `versionCode`: 10
+- `versionName`: 1.0.12
 - Verifica automaticamente a última release do GitHub.
 - Oferece download da nova versão pelo navegador/instalador Android.
-- Intercepta as teclas D-pad no Android para navegar e selecionar submenus.
+- Navega espacialmente pelo D-pad sem prender o foco em submenus.
+- Após selecionar uma temporada, tenta focar o primeiro episódio disponível.
 - Bloqueia pop-ups gerados sem gesto do controle.
 - Amplia o bloqueio de hosts e URLs de publicidade.

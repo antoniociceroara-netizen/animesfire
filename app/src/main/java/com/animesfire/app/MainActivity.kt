@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -304,28 +303,17 @@ class MainActivity : AppCompatActivity() {
       const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
       const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open], .modal.show, .modal[style*="display: block"]')).filter(visible);
       const items = dialog => Array.from(dialog.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
+      let focusedDialog = null;
       function focusDialog() {
         const ds = dialogs();
-        if (!ds.length) return;
+        if (!ds.length) { focusedDialog = null; return; }
         const d = ds[ds.length - 1];
+        if (d === focusedDialog) return;
+        focusedDialog = d;
         const list = items(d);
         if (!list.length) { d.setAttribute('tabindex', '-1'); d.focus(); return; }
-        if (!d.contains(document.activeElement)) list[0].focus();
+        list[0].focus();
       }
-      document.addEventListener('keydown', function(e) {
-        const ds = dialogs();
-        if (!ds.length) return;
-        const d = ds[ds.length - 1], list = items(d);
-        if (!list.length) return;
-        let i = list.indexOf(document.activeElement);
-        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-          e.preventDefault(); e.stopPropagation(); list[(i + 1 + list.length) % list.length].focus();
-        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-          e.preventDefault(); e.stopPropagation(); list[(i <= 0 ? list.length : i) - 1].focus();
-        } else if (e.key === 'Enter' || e.key === ' ') {
-          if (i >= 0) { e.preventDefault(); e.stopPropagation(); list[i].click(); }
-        }
-      }, true);
       new MutationObserver(focusDialog).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','open','aria-hidden','aria-modal']});
       setTimeout(focusDialog, 250);
       setTimeout(focusDialog, 1000);
@@ -368,37 +356,70 @@ class MainActivity : AppCompatActivity() {
       window.__animeFireDpadInstalled = true;
       const selector = 'a[href], button, [role="button"], [role="menuitem"], [role="option"], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
       const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
-      window.__animeFireHandleDpad = function(action) {
-        const menuRoots = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"], [role="menubar"], .dropdown-menu.show, .dropdown-menu.open, .menu.open, .submenu.open')).filter(visible);
-        const dialogRoots = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open], .modal.show, .modal[style*="display: block"]')).filter(visible);
-        let root = menuRoots.length ? menuRoots[menuRoots.length - 1] : (dialogRoots.length ? dialogRoots[dialogRoots.length - 1] : document);
-        let items = Array.from(root.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
-        if (!items.length && root !== document) {
-          items = Array.from(document.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled);
+      const candidates = () => Array.from(document.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
+      function moveFocus(key) {
+        const all = candidates();
+        if (!all.length) return false;
+        const active = document.activeElement;
+        if (!active || active === document.body || !all.includes(active)) {
+          all[0].focus();
+          all[0].scrollIntoView({block:'nearest', inline:'nearest'});
+          return true;
         }
-        if (!items.length) return;
-        let index = items.indexOf(document.activeElement);
-        if (action === 'activate') {
-          if (index >= 0) {
-            items[index].click();
-          } else {
-            items[0].focus();
-          }
-          return;
+        const current = active.getBoundingClientRect();
+        const cx = current.left + current.width / 2;
+        const cy = current.top + current.height / 2;
+        let best = null, bestScore = Infinity;
+        all.forEach(el => {
+          if (el === active) return;
+          const rect = el.getBoundingClientRect();
+          const dx = rect.left + rect.width / 2 - cx;
+          const dy = rect.top + rect.height / 2 - cy;
+          let primary, secondary;
+          if (key === 'ArrowDown' && dy > 2) { primary = dy; secondary = Math.abs(dx); }
+          else if (key === 'ArrowUp' && dy < -2) { primary = -dy; secondary = Math.abs(dx); }
+          else if (key === 'ArrowRight' && dx > 2) { primary = dx; secondary = Math.abs(dy); }
+          else if (key === 'ArrowLeft' && dx < -2) { primary = -dx; secondary = Math.abs(dy); }
+          else return;
+          const score = primary + secondary * 1.8;
+          if (score < bestScore) { best = el; bestScore = score; }
+        });
+        if (!best) return false;
+        best.focus();
+        best.scrollIntoView({block:'nearest', inline:'nearest'});
+        return true;
+      }
+      function focusFirstEpisode() {
+        const containers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i]')).filter(visible);
+        for (const container of containers.reverse()) {
+          const first = Array.from(container.querySelectorAll('a[href], button, [role="button"], [tabindex]:not([tabindex="-1"])')).find(el => visible(el) && !el.disabled);
+          if (first) { first.focus(); first.scrollIntoView({block:'center'}); return true; }
         }
-        if (action === 'next') index = (index + 1 + items.length) % items.length;
-        if (action === 'previous') index = (index <= 0 ? items.length : index) - 1;
-        items[index].focus();
-        items[index].scrollIntoView({block:'center', inline:'nearest'});
-      };
-      const focusObserver = new MutationObserver(() => {
-        const roots = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"], dialog[open], .dropdown-menu.show, .modal.show')).filter(visible);
-        if (!roots.length) return;
-        const root = roots[roots.length - 1];
-        const items = Array.from(root.querySelectorAll('[role="menuitem"], [role="option"], a[href], button, [tabindex]:not([tabindex="-1"])')).filter(visible);
-        if (items.length && !root.contains(document.activeElement)) items[0].focus();
-      });
-      focusObserver.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','open','aria-hidden','aria-modal','role']});
+        return false;
+      }
+      function isSeasonControl(el) {
+        const text = ((el && (el.innerText || el.value || el.getAttribute('aria-label'))) || '').toLowerCase();
+        return /temporada|season/.test(text);
+      }
+      document.addEventListener('change', function(e) {
+        if (e.target && (e.target.tagName === 'SELECT' || isSeasonControl(e.target))) {
+          setTimeout(focusFirstEpisode, 150);
+          setTimeout(focusFirstEpisode, 500);
+        }
+      }, true);
+      document.addEventListener('click', function(e) {
+        const el = e.target && e.target.closest ? e.target.closest(selector) : null;
+        if (el && isSeasonControl(el)) {
+          setTimeout(focusFirstEpisode, 250);
+          setTimeout(focusFirstEpisode, 700);
+        }
+      }, true);
+      document.addEventListener('keydown', function(e) {
+        if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key) && moveFocus(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
     })();"""
 
     private fun isBlockedAdUrl(uri: Uri): Boolean {
@@ -419,28 +440,6 @@ class MainActivity : AppCompatActivity() {
         window.decorView.systemUiVisibility = originalSystemUiVisibility
         fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!::webView.isInitialized || fullScreenView != null) {
-            return super.dispatchKeyEvent(event)
-        }
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-
-        val action = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_LEFT -> "previous"
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_RIGHT -> "next"
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER -> "activate"
-            else -> null
-        }
-        if (action != null) {
-            webView.evaluateJavascript("__animeFireHandleDpad('$action')", null)
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 
     @Deprecated("Deprecated in Android API; retained for compatibility with API 24+")
