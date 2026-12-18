@@ -1,6 +1,6 @@
 # AnimesFire Android Wrapper
 
-Projeto Android WebView para `https://animesfire.one`.
+Projeto Android WebView para `https://animefire.one`.
 
 ## Compilação automática
 

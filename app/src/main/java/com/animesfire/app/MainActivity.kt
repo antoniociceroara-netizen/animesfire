@@ -23,7 +23,7 @@ class MainActivity : AppCompatActivity() {
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var originalSystemUiVisibility: Int = 0
 
-    private val siteHost = "animesfire.one"
+    private val siteHost = "animefire.one"
     private val blockedAdHosts = listOf(
         "doubleclick.net",
         "googlesyndication.com",
@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(webView)
         if (savedInstanceState == null) {
-            webView.loadUrl("https://animesfire.one")
+            webView.loadUrl("https://animefire.one")
         } else {
             webView.restoreState(savedInstanceState)
         }
