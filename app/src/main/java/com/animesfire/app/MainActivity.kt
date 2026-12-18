@@ -44,6 +44,9 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
+            // Keep the WebView eligible to receive focus from Android TV remotes.
+            isFocusable = true
+            isFocusableInTouchMode = true
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -121,8 +124,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(webView)
+        webView.requestFocus(View.FOCUS_DOWN)
         if (savedInstanceState == null) {
-            webView.loadUrl("https://animefire.one")
+            webView.loadUrl("https://animefire.one/")
         } else {
             webView.restoreState(savedInstanceState)
         }
