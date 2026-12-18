@@ -498,18 +498,19 @@ class MainActivity : AppCompatActivity() {
     private val tvDpadScript = """(function() {
       if (window.__animeFireDpadInstalled) return;
       window.__animeFireDpadInstalled = true;
-      const selector = 'a[href], button, [role="button"], [role="menuitem"], [role="option"], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+      const selector = 'a[href], button, [onclick], [role="button"], [role="menuitem"], [role="option"], [role="tab"], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
       const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
-      const candidates = () => Array.from(document.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
-      function moveFocus(key) {
-        const all = candidates();
+      const candidates = root => Array.from(root.querySelectorAll(selector)).filter(el => {
+        if (!visible(el) || el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+        if (!el.matches('a, button, input, select, textarea, summary') && el.tabIndex < 0) el.tabIndex = 0;
+        return true;
+      });
+      const menus = () => Array.from(document.querySelectorAll('[aria-expanded="true"], [role="menu"], [role="listbox"], [role="menubar"], .dropdown-menu.show, .dropdown-menu.open, .submenu.show, .submenu.open')).filter(visible);
+      function moveFocus(key, root) {
+        const all = candidates(root);
         if (!all.length) return false;
         const active = document.activeElement;
-        if (!active || active === document.body || !all.includes(active)) {
-          all[0].focus();
-          all[0].scrollIntoView({block:'nearest', inline:'nearest'});
-          return true;
-        }
+        if (!active || active === document.body || !all.includes(active)) return false;
         const current = active.getBoundingClientRect();
         const cx = current.left + current.width / 2;
         const cy = current.top + current.height / 2;
@@ -533,33 +534,57 @@ class MainActivity : AppCompatActivity() {
         best.scrollIntoView({block:'nearest', inline:'nearest'});
         return true;
       }
-      function focusFirstEpisode() {
-        const containers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i]')).filter(visible);
-        for (const container of containers.reverse()) {
-          const first = Array.from(container.querySelectorAll('a[href], button, [role="button"], [tabindex]:not([tabindex="-1"])')).find(el => visible(el) && !el.disabled);
-          if (first) { first.focus(); first.scrollIntoView({block:'center'}); return true; }
+      function focusEpisodeAfter(control) {
+        const namedContainers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i]')).filter(visible);
+        const namedItems = namedContainers.flatMap(container => candidates(container));
+        if (namedItems.length) {
+          namedItems[0].focus();
+          namedItems[0].scrollIntoView({block:'center', inline:'nearest'});
+          return true;
         }
-        return false;
+        const controlRect = control && control.getBoundingClientRect ? control.getBoundingClientRect() : null;
+        if (!controlRect) return false;
+        const nearby = candidates(document).filter(el => {
+          const text = (el.innerText || el.getAttribute('aria-label') || '').trim();
+          const rect = el.getBoundingClientRect();
+          return rect.top >= controlRect.bottom - 8 && /epis[oó]dio|episode|cap[ií]tulo|chapter|^(ep\\.?\\s*)?\\d+\\b/i.test(text);
+        });
+        if (!nearby.length) return false;
+        nearby[0].focus();
+        nearby[0].scrollIntoView({block:'center', inline:'nearest'});
+        return true;
       }
       function isSeasonControl(el) {
-        const text = ((el && (el.innerText || el.value || el.getAttribute('aria-label'))) || '').toLowerCase();
+        if (!el) return false;
+        const text = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + ' ' + (el.id || '') + ' ' + (el.className || '')).toLowerCase();
         return /temporada|season/.test(text);
       }
       document.addEventListener('change', function(e) {
-        if (e.target && (e.target.tagName === 'SELECT' || isSeasonControl(e.target))) {
-          setTimeout(focusFirstEpisode, 150);
-          setTimeout(focusFirstEpisode, 500);
-        }
-      }, true);
-      document.addEventListener('click', function(e) {
-        const el = e.target && e.target.closest ? e.target.closest(selector) : null;
-        if (el && isSeasonControl(el)) {
-          setTimeout(focusFirstEpisode, 250);
-          setTimeout(focusFirstEpisode, 700);
+        if (e.target && isSeasonControl(e.target)) {
+          [250, 600, 1100].forEach(delay => setTimeout(() => focusEpisodeAfter(e.target), delay));
         }
       }, true);
       document.addEventListener('keydown', function(e) {
-        if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key) && moveFocus(e.key)) {
+        const active = document.activeElement;
+        if (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          if (active && active.matches && active.matches(selector) && !active.matches('a, button, input, select, textarea, summary')) {
+            e.preventDefault();
+            e.stopPropagation();
+            active.click();
+          }
+          return;
+        }
+        if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        const openMenus = menus();
+        if (openMenus.length && openMenus.some(menu => menu.contains(active))) {
+          if (moveFocus(e.key, openMenus[openMenus.length - 1])) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+        }
+        if (moveFocus(e.key, document)) {
           e.preventDefault();
           e.stopPropagation();
         }
