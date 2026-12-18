@@ -16,9 +16,10 @@ O workflow **Build APK** compila o APK de depuração ao enviar alterações par
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.9
+## Versão 1.0.10
 
-- `versionCode`: 7
-- `versionName`: 1.0.9
+- `versionCode`: 8
+- `versionName`: 1.0.10
+- Intercepta as teclas D-pad no Android para navegar e selecionar submenus.
 - Bloqueia pop-ups gerados sem gesto do controle.
 - Amplia o bloqueio de hosts e URLs de publicidade.

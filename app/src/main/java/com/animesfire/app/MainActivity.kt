@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -115,6 +116,7 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     view?.evaluateJavascript(tvDialogFocusScript, null)
                     view?.evaluateJavascript(adBlockScript, null)
+                    view?.evaluateJavascript(tvDpadScript, null)
                 }
 
                 override fun shouldInterceptRequest(
@@ -303,6 +305,44 @@ class MainActivity : AppCompatActivity() {
       new MutationObserver(removeAds).observe(document.documentElement, {subtree:true, childList:true});
     })();"""
 
+    private val tvDpadScript = """(function() {
+      if (window.__animeFireDpadInstalled) return;
+      window.__animeFireDpadInstalled = true;
+      const selector = 'a[href], button, [role="button"], [role="menuitem"], [role="option"], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+      const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
+      window.__animeFireHandleDpad = function(action) {
+        const menuRoots = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"], [role="menubar"], .dropdown-menu.show, .dropdown-menu.open, .menu.open, .submenu.open')).filter(visible);
+        const dialogRoots = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open], .modal.show, .modal[style*="display: block"]')).filter(visible);
+        let root = menuRoots.length ? menuRoots[menuRoots.length - 1] : (dialogRoots.length ? dialogRoots[dialogRoots.length - 1] : document);
+        let items = Array.from(root.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
+        if (!items.length && root !== document) {
+          items = Array.from(document.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled);
+        }
+        if (!items.length) return;
+        let index = items.indexOf(document.activeElement);
+        if (action === 'activate') {
+          if (index >= 0) {
+            items[index].click();
+          } else {
+            items[0].focus();
+          }
+          return;
+        }
+        if (action === 'next') index = (index + 1 + items.length) % items.length;
+        if (action === 'previous') index = (index <= 0 ? items.length : index) - 1;
+        items[index].focus();
+        items[index].scrollIntoView({block:'center', inline:'nearest'});
+      };
+      const focusObserver = new MutationObserver(() => {
+        const roots = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"], dialog[open], .dropdown-menu.show, .modal.show')).filter(visible);
+        if (!roots.length) return;
+        const root = roots[roots.length - 1];
+        const items = Array.from(root.querySelectorAll('[role="menuitem"], [role="option"], a[href], button, [tabindex]:not([tabindex="-1"])')).filter(visible);
+        if (items.length && !root.contains(document.activeElement)) items[0].focus();
+      });
+      focusObserver.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','open','aria-hidden','aria-modal','role']});
+    })();"""
+
     private fun isBlockedAdUrl(uri: Uri): Boolean {
         val path = uri.path?.lowercase().orEmpty()
         val query = uri.encodedQuery?.lowercase().orEmpty()
@@ -321,6 +361,28 @@ class MainActivity : AppCompatActivity() {
         window.decorView.systemUiVisibility = originalSystemUiVisibility
         fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::webView.isInitialized || fullScreenView != null) {
+            return super.dispatchKeyEvent(event)
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+
+        val action = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_LEFT -> "previous"
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "next"
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER -> "activate"
+            else -> null
+        }
+        if (action != null) {
+            webView.evaluateJavascript("__animeFireHandleDpad('$action')", null)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     @Deprecated("Deprecated in Android API; retained for compatibility with API 24+")
