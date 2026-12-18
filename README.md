@@ -12,14 +12,14 @@ Aplicativo Android baseado em WebView para `https://animefire.one`, com suporte 
 
 ## Compilação
 
-O workflow **Build APK** compila o APK de depuração ao enviar alterações para `main` ou ao ser executado manualmente em **Actions**. O artefato gerado é `AnimesFire-APK`.
+O workflow **Build APK** compila um APK ao enviar alterações para `main` ou ao ser executado manualmente em **Actions**. Sem Secrets de assinatura, o artefato de depuração é `AnimesFire-APK-debug`; com os quatro Secrets configurados, gera o APK assinado `AnimesFire-APK-signed` e publica-o na release.
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.18
+## Versão 1.0.19
 
-- `versionCode`: 16
-- `versionName`: 1.0.18
+- `versionCode`: 17
+- `versionName`: 1.0.19
 - Ao pressionar para baixo no seletor de temporada, move o foco ao primeiro card de episódio abaixo dele.
 - Mantém aceleração por hardware para WebView e reprodução de vídeo.
 - Amplia o foco do D-pad para itens de episódio e controles personalizados e ativa vídeo HTML5 com OK/Enter.
@@ -33,3 +33,14 @@ O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Andro
 - Após selecionar uma temporada, tenta focar o primeiro episódio disponível.
 - Bloqueia pop-ups gerados sem gesto do controle.
 - Amplia o bloqueio de hosts e URLs de publicidade.
+
+## Assinatura para atualizações
+
+Para publicar APKs que atualizam a instalação existente, configure estes Actions Secrets:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+O workflow gera um APK assinado e publica-o na release somente quando os quatro Secrets estão configurados. Sem eles, gera apenas um APK de depuração, que não é publicado como atualização.

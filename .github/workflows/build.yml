@@ -35,10 +35,40 @@ jobs:
       - name: Install Android SDK 34
         run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
 
+      - name: Prepare release signing key
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || \
+             [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets are missing; only a debug APK will be built."
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/animesfire-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
       - name: Build debug APK
+        if: steps.signing.outputs.configured != 'true'
         run: gradle --no-daemon assembleDebug
 
       - name: Publish GitHub release
+        if: steps.signing.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -46,20 +76,29 @@ jobs:
           TAG="v${VERSION}"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY"; then
             gh release create "$TAG" \
-              app/build/outputs/apk/debug/app-debug.apk \
+              app/build/outputs/apk/release/app-release.apk \
               --repo "$GITHUB_REPOSITORY" \
               --title "AnimesFire Android TV $VERSION" \
               --notes "Atualização automática Android TV $VERSION"
           else
             gh release upload "$TAG" \
-              app/build/outputs/apk/debug/app-debug.apk \
+              app/build/outputs/apk/release/app-release.apk \
               --repo "$GITHUB_REPOSITORY" \
               --clobber
           fi
 
       - name: Upload APK
+        if: steps.signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: AnimesFire-APK
+          name: AnimesFire-APK-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload debug APK (signing secrets not configured)
+        if: steps.signing.outputs.configured != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnimesFire-APK-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
