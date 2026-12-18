@@ -1,11 +1,15 @@
 package com.animesfire.app
 
 import android.annotation.SuppressLint
+import android.app.ProgressDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -17,7 +21,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.FileProvider
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
@@ -27,6 +35,8 @@ class MainActivity : AppCompatActivity() {
     private var fullScreenView: View? = null
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var originalSystemUiVisibility: Int = 0
+    private var pendingUpdateApkUrl: String? = null
+    private var updateDownloadInProgress = false
 
     private val blockedAdHosts = listOf(
         "doubleclick.net",
@@ -266,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                         .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
                         ?.optString("browser_download_url")
                         ?.takeIf { it.isNotBlank() }
-                } ?: release.optString("html_url")
+                } ?: return@Thread
 
                 if (compareVersions(latestVersion, currentVersion) <= 0) return@Thread
                 runOnUiThread {
@@ -275,7 +285,7 @@ class MainActivity : AppCompatActivity() {
                         .setMessage("Versão $latestVersion disponível. Instalada: $currentVersion.")
                         .setNegativeButton("Depois", null)
                         .setPositiveButton("Baixar") { _, _ ->
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                            prepareUpdateInstall(apkUrl)
                         }
                         .show()
                 }
@@ -283,6 +293,140 @@ class MainActivity : AppCompatActivity() {
                 // Updates are optional; failure must not affect app startup.
             }
         }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val apkUrl = pendingUpdateApkUrl ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (packageManager.canRequestPackageInstalls()) {
+                pendingUpdateApkUrl = null
+                downloadAndInstallUpdate(apkUrl)
+            } else {
+                pendingUpdateApkUrl = null
+                showUpdateError("Permita a instalação de apps desconhecidos para continuar.")
+            }
+        }
+    }
+
+    private fun prepareUpdateInstall(apkUrl: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            pendingUpdateApkUrl = apkUrl
+            AlertDialog.Builder(this)
+                .setTitle("Permissão necessária")
+                .setMessage("Ative “Permitir desta fonte” para baixar e instalar a atualização.")
+                .setNegativeButton("Cancelar") { _, _ -> pendingUpdateApkUrl = null }
+                .setPositiveButton("Abrir configurações") { _, _ ->
+                    try {
+                        val settingsIntent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(settingsIntent)
+                    } catch (error: ActivityNotFoundException) {
+                        pendingUpdateApkUrl = null
+                        showUpdateError("Não foi possível abrir as configurações de instalação.")
+                    }
+                }
+                .show()
+            return
+        }
+        downloadAndInstallUpdate(apkUrl)
+    }
+
+    private fun downloadAndInstallUpdate(apkUrl: String) {
+        if (updateDownloadInProgress) return
+        updateDownloadInProgress = true
+        val progress = ProgressDialog(this).apply {
+            setMessage("Baixando atualização...")
+            setCancelable(false)
+            show()
+        }
+
+        Thread {
+            var downloadedApk: File? = null
+            try {
+                val updatesDirectory = File(cacheDir, "updates")
+                if (!updatesDirectory.exists() && !updatesDirectory.mkdirs()) {
+                    throw IOException("Não foi possível preparar o download.")
+                }
+                downloadedApk = File(updatesDirectory, "animesfire-update.apk")
+                val connection = URL(apkUrl).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("Accept", "application/vnd.android.package-archive")
+                try {
+                    if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                        throw IOException("O GitHub não conseguiu fornecer o APK.")
+                    }
+                    connection.inputStream.use { input ->
+                        FileOutputStream(downloadedApk).use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+
+                if (downloadedApk.length() < 4 ||
+                    downloadedApk.inputStream().use { it.read() != 'P'.code || it.read() != 'K'.code }
+                ) {
+                    throw IOException("O arquivo baixado não é um APK válido.")
+                }
+                val archive = packageManager.getPackageArchiveInfo(downloadedApk.absolutePath, 0)
+                    ?: throw IOException("Não foi possível validar o APK baixado.")
+                if (archive.packageName != packageName) {
+                    throw IOException("O APK não pertence ao AnimesFire.")
+                }
+                val installedVersion = packageManager.getPackageInfo(packageName, 0).versionCode
+                if (archive.versionCode <= installedVersion) {
+                    throw IOException("O APK baixado não é uma versão mais recente.")
+                }
+                val apkToInstall = downloadedApk
+                    ?: throw IOException("O download não gerou um arquivo APK.")
+                runOnUiThread {
+                    progress.dismiss()
+                    updateDownloadInProgress = false
+                    launchApkInstaller(apkToInstall)
+                }
+            } catch (error: Exception) {
+                downloadedApk?.delete()
+                runOnUiThread {
+                    progress.dismiss()
+                    updateDownloadInProgress = false
+                    showUpdateError(error.message ?: "Não foi possível baixar a atualização.")
+                }
+            }
+        }.start()
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val apkUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+        } catch (error: ActivityNotFoundException) {
+            showUpdateError("Não foi encontrado um instalador de pacotes neste dispositivo.")
+        } catch (error: IllegalArgumentException) {
+            showUpdateError(error.message ?: "Não foi possível abrir o APK.")
+        }
+    }
+
+    private fun showUpdateError(message: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("Falha na atualização")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun compareVersions(left: String, right: String): Int {

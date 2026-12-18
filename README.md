@@ -16,13 +16,15 @@ O workflow **Build APK** compila o APK de depuração ao enviar alterações par
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.13
+## Versão 1.0.15
 
-- `versionCode`: 11
-- `versionName`: 1.0.13
+- `versionCode`: 13
+- `versionName`: 1.0.15
+- Baixa as atualizações dentro do app e abre diretamente o instalador Android.
+- Valida o pacote e a versão do APK antes de iniciar a instalação.
+- Solicita a permissão de instalação de apps desconhecidos quando necessário.
 - Adiciona ícone genérico de chama e banner para Android TV.
 - Verifica automaticamente a última release do GitHub.
-- Oferece download da nova versão pelo navegador/instalador Android.
 - Navega espacialmente pelo D-pad sem prender o foco em submenus.
 - Após selecionar uma temporada, tenta focar o primeiro episódio disponível.
 - Bloqueia pop-ups gerados sem gesto do controle.
