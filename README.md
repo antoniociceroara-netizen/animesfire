@@ -1,17 +1,22 @@
-# AnimesFire Android Wrapper
+# AnimesFire Android TV
 
-Projeto Android WebView para `https://animefire.one`.
+Aplicativo Android baseado em WebView para `https://animefire.one`, com suporte a Android TV e navegação pelo D-pad.
 
-## Compilação automática
+## Recursos
 
-1. Crie um repositório GitHub e envie o conteúdo desta pasta para a branch `main`.
-2. Abra **Actions** e execute **Build APK** (ou faça um push na `main`).
-3. Ao terminar, baixe o artefato **AnimesFire-APK** e extraia `app-debug.apk`.
+- Disponível nos launchers Android e Android TV.
+- Navegação por D-pad nas páginas e em diálogos HTML detectados.
+- Links HTTP/HTTPS, inclusive `target="_blank"` e `window.open()`, permanecem no aplicativo.
+- Reprodução de mídia sem exigir toque e suporte a cookies de terceiros para players incorporados.
+- Bloqueio de hosts de publicidade definidos em `MainActivity.kt`.
 
-O workflow instala Gradle 8.7 e Android SDK 34; não depende de `gradlew` nem de Android Studio local.
+## Compilação
 
-## Observações
+O workflow **Build APK** compila o APK de depuração ao enviar alterações para `main` ou ao ser executado manualmente em **Actions**. O artefato gerado é `AnimesFire-APK`.
 
-- O bloqueio de anúncios atua nos hosts listados em `MainActivity.kt`; não é um bloqueador universal.
-- O domínio principal e seus subdomínios permanecem no WebView. Links externos de navegação principal são encaminhados ao navegador/aplicativo compatível.
-- Se o site mudar de domínio ou o player depender de outro domínio para navegação de tela inteira, esse host poderá precisar ser adicionado à política de navegação.
+O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
+
+## Versão 1.0.8
+
+- `versionCode`: 6
+- `versionName`: 1.0.8

@@ -1,14 +1,14 @@
 package com.animesfire.app
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -23,7 +23,6 @@ class MainActivity : AppCompatActivity() {
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var originalSystemUiVisibility: Int = 0
 
-    private val siteHost = "animefire.one"
     private val blockedAdHosts = listOf(
         "doubleclick.net",
         "googlesyndication.com",
@@ -50,10 +49,10 @@ class MainActivity : AppCompatActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                mediaPlaybackRequiresUserGesture = true
+                mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                setSupportMultipleWindows(false)
-                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = true
                 loadsImagesAutomatically = true
                 userAgentString = userAgentString.replace("; wv", "")
             }
@@ -69,11 +68,22 @@ class MainActivity : AppCompatActivity() {
                     // Do not interfere with iframe/player resources.
                     if (!request.isForMainFrame) return false
                     if (isBlockedAdHost(host)) return true
-                    if (isSiteHost(host) && uri.scheme == "https") return false
 
-                    // External links are opened outside the app, not trapped in the wrapper.
-                    openExternal(uri)
-                    return true
+                    // Keep all web navigation inside the app, including external websites.
+                    return uri.scheme !in setOf("http", "https")
+                }
+
+                @Suppress("DEPRECATION")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    val uri = Uri.parse(url ?: return true)
+                    val host = uri.host?.lowercase()
+                    if (host != null && isBlockedAdHost(host)) return true
+                    return uri.scheme !in setOf("http", "https")
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript(tvDialogFocusScript, null)
                 }
 
                 override fun shouldInterceptRequest(
@@ -97,6 +107,57 @@ class MainActivity : AppCompatActivity() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val popup = WebView(this@MainActivity).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.setSupportMultipleWindows(false)
+                        webViewClient = object : WebViewClient() {
+                            private fun forward(view: WebView?, uri: Uri): Boolean {
+                                if (uri.scheme == "http" || uri.scheme == "https") {
+                                    webView.loadUrl(uri.toString())
+                                }
+                                view?.post { view.destroy() }
+                                return true
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest
+                            ): Boolean = forward(view, request.url)
+
+                            @Suppress("DEPRECATION")
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                url: String?
+                            ): Boolean = forward(view, Uri.parse(url ?: return true))
+
+                            override fun onPageStarted(
+                                view: WebView?,
+                                url: String?,
+                                favicon: android.graphics.Bitmap?
+                            ) {
+                                super.onPageStarted(view, url, favicon)
+                                val uri = Uri.parse(url ?: return)
+                                if (uri.scheme == "http" || uri.scheme == "https") {
+                                    webView.loadUrl(uri.toString())
+                                    view?.stopLoading()
+                                    view?.post { view.destroy() }
+                                }
+                            }
+                        }
+                    }
+                    transport.webView = popup
+                    resultMsg.sendToTarget()
+                    return true
+                }
+
                 override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                     if (fullScreenView != null) {
                         callback.onCustomViewHidden()
@@ -123,6 +184,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
         setContentView(webView)
         webView.requestFocus(View.FOCUS_DOWN)
         if (savedInstanceState == null) {
@@ -132,20 +196,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isSiteHost(host: String): Boolean =
-        host == siteHost || host.endsWith(".$siteHost")
+    private val tvDialogFocusScript = """(function() {
+      if (window.__animeFireTvFocusInstalled) return;
+      window.__animeFireTvFocusInstalled = true;
+      const selector = 'button, [role="button"], a[href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+      const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
+      const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open], .modal.show, .modal[style*="display: block"]')).filter(visible);
+      const items = dialog => Array.from(dialog.querySelectorAll(selector)).filter(el => visible(el) && !el.disabled && el.getAttribute('aria-hidden') !== 'true');
+      function focusDialog() {
+        const ds = dialogs();
+        if (!ds.length) return;
+        const d = ds[ds.length - 1];
+        const list = items(d);
+        if (!list.length) { d.setAttribute('tabindex', '-1'); d.focus(); return; }
+        if (!d.contains(document.activeElement)) list[0].focus();
+      }
+      document.addEventListener('keydown', function(e) {
+        const ds = dialogs();
+        if (!ds.length) return;
+        const d = ds[ds.length - 1], list = items(d);
+        if (!list.length) return;
+        let i = list.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          e.preventDefault(); e.stopPropagation(); list[(i + 1 + list.length) % list.length].focus();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault(); e.stopPropagation(); list[(i <= 0 ? list.length : i) - 1].focus();
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          if (i >= 0) { e.preventDefault(); e.stopPropagation(); list[i].click(); }
+        }
+      }, true);
+      new MutationObserver(focusDialog).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','open','aria-hidden','aria-modal']});
+      setTimeout(focusDialog, 250);
+      setTimeout(focusDialog, 1000);
+    })();"""
 
     private fun isBlockedAdHost(host: String): Boolean =
         blockedAdHosts.any { blocked -> host == blocked || host.endsWith(".$blocked") }
-
-    private fun openExternal(uri: Uri) {
-        if (uri.scheme !in setOf("http", "https", "mailto", "tel")) return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (_: ActivityNotFoundException) {
-            // No compatible app installed; keep the wrapper open.
-        }
-    }
 
     private fun hideFullScreen() {
         val view = fullScreenView ?: return
