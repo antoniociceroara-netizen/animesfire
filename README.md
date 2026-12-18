@@ -16,12 +16,13 @@ O workflow **Build APK** compila o APK de depuração ao enviar alterações par
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.16
+## Versão 1.0.17
 
-- `versionCode`: 14
-- `versionName`: 1.0.16
-- Preserva o comportamento nativo de setas e seleção de `<select>` para escolher temporadas.
-- Navega itens de submenu focáveis e transfere o foco para episódios após a troca de temporada.
+- `versionCode`: 15
+- `versionName`: 1.0.17
+- Mantém aceleração por hardware para WebView e reprodução de vídeo.
+- Amplia o foco do D-pad para itens de episódio e controles personalizados e ativa vídeo HTML5 com OK/Enter.
+- Mantém a navegação nativa de `<select>` e tenta mover o foco à lista de episódios após selecionar temporada.
 - Baixa as atualizações dentro do app e abre diretamente o instalador Android.
 - Valida o pacote e a versão do APK antes de iniciar a instalação.
 - Solicita a permissão de instalação de apps desconhecidos quando necessário.

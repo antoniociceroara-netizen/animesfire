@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             // Keep the WebView eligible to receive focus from Android TV remotes.
             isFocusable = true
             isFocusableInTouchMode = true
@@ -498,11 +499,11 @@ class MainActivity : AppCompatActivity() {
     private val tvDpadScript = """(function() {
       if (window.__animeFireDpadInstalled) return;
       window.__animeFireDpadInstalled = true;
-      const selector = 'a[href], button, [onclick], [role="button"], [role="menuitem"], [role="option"], [role="tab"], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+      const selector = 'a[href], button, [onclick], [role="button"], [role="menuitem"], [role="option"], [role="tab"], input:not([type="hidden"]), select, textarea, summary, iframe, video, [tabindex]:not([tabindex="-1"]), [class*="episode" i], [class*="episodio" i], [class*="ep-item" i], [class*="chapter" i], [class*="capitulo" i], [class*="season" i], [class*="temporada" i], [data-season], [data-episode]';
       const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== 'hidden');
       const candidates = root => Array.from(root.querySelectorAll(selector)).filter(el => {
         if (!visible(el) || el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
-        if (!el.matches('a, button, input, select, textarea, summary') && el.tabIndex < 0) el.tabIndex = 0;
+        if (!el.matches('a, button, input, select, textarea, summary, iframe, video') && el.tabIndex < 0) el.tabIndex = 0;
         return true;
       });
       const menus = () => Array.from(document.querySelectorAll('[aria-expanded="true"], [role="menu"], [role="listbox"], [role="menubar"], .dropdown-menu.show, .dropdown-menu.open, .submenu.show, .submenu.open')).filter(visible);
@@ -535,11 +536,14 @@ class MainActivity : AppCompatActivity() {
         return true;
       }
       function focusEpisodeAfter(control) {
-        const namedContainers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i]')).filter(visible);
-        const namedItems = namedContainers.flatMap(container => candidates(container));
-        if (namedItems.length) {
-          namedItems[0].focus();
-          namedItems[0].scrollIntoView({block:'center', inline:'nearest'});
+        const episodeSelector = 'a[href], button, [onclick], [role="button"], [role="option"], li, [tabindex], [data-episode], [class*="ep-item" i], [class*="episode" i], [class*="episodio" i], [class*="chapter" i], [class*="capitulo" i]';
+        const episodeContainers = Array.from(document.querySelectorAll('[id*="episode" i], [class*="episode" i], [id*="episodio" i], [class*="episodio" i], [id*="capitulo" i], [class*="capitulo" i], [id*="chapter" i], [class*="chapter" i], [id*="ep-list" i], [class*="ep-list" i]')).filter(visible);
+        const episodeItems = episodeContainers.flatMap(container => Array.from(container.querySelectorAll(episodeSelector)).filter(el => visible(el) && !el.disabled));
+        if (episodeItems.length) {
+          const first = episodeItems.find(el => !el.matches('li') || !el.querySelector(episodeSelector)) || episodeItems[0];
+          if (first.tabIndex < 0) first.tabIndex = 0;
+          first.focus();
+          first.scrollIntoView({block:'center', inline:'nearest'});
           return true;
         }
         const controlRect = control && control.getBoundingClientRect ? control.getBoundingClientRect() : null;
@@ -549,9 +553,13 @@ class MainActivity : AppCompatActivity() {
           const rect = el.getBoundingClientRect();
           return rect.top >= controlRect.bottom - 8 && /epis[oó]dio|episode|cap[ií]tulo|chapter|^(ep\\.?\\s*)?\\d+\\b/i.test(text);
         });
-        if (!nearby.length) return false;
-        nearby[0].focus();
-        nearby[0].scrollIntoView({block:'center', inline:'nearest'});
+        const fallback = nearby[0] || candidates(document).find(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.top >= controlRect.bottom - 8 && rect.top < controlRect.bottom + window.innerHeight * 0.75;
+        });
+        if (!fallback) return false;
+        fallback.focus();
+        fallback.scrollIntoView({block:'center', inline:'nearest'});
         return true;
       }
       function isSeasonControl(el) {
@@ -564,10 +572,31 @@ class MainActivity : AppCompatActivity() {
           [250, 600, 1100].forEach(delay => setTimeout(() => focusEpisodeAfter(e.target), delay));
         }
       }, true);
+      let seasonMenuControl = null;
+      document.addEventListener('click', function(e) {
+        const el = e.target && e.target.closest ? e.target.closest(selector) : null;
+        if (!el) return;
+        if (seasonMenuControl && el !== seasonMenuControl &&
+            (menus().some(menu => menu.contains(el)) || isSeasonControl(el))) {
+          const control = seasonMenuControl;
+          seasonMenuControl = null;
+          [250, 600, 1100].forEach(delay => setTimeout(() => focusEpisodeAfter(control), delay));
+          return;
+        }
+        if (isSeasonControl(el)) {
+          seasonMenuControl = el;
+        }
+      }, true);
       document.addEventListener('keydown', function(e) {
         const active = document.activeElement;
         if (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
         if (e.key === 'Enter' || e.key === ' ') {
+          if (active && active.tagName === 'VIDEO') {
+            e.preventDefault();
+            if (active.paused) active.play().catch(() => {});
+            else active.pause();
+            return;
+          }
           if (active && active.matches && active.matches(selector) && !active.matches('a, button, input, select, textarea, summary')) {
             e.preventDefault();
             e.stopPropagation();
