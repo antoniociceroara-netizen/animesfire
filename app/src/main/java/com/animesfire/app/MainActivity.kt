@@ -136,7 +136,10 @@ class MainActivity : AppCompatActivity() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 url: String?
-                            ): Boolean = forward(view, Uri.parse(url ?: return true))
+                            ): Boolean {
+                                val target = url ?: return true
+                                return forward(view, Uri.parse(target))
+                            }
 
                             override fun onPageStarted(
                                 view: WebView?,
