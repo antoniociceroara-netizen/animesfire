@@ -651,6 +651,19 @@ class MainActivity : AppCompatActivity() {
           .join(' ').toLowerCase();
         return /temporada|season/.test(text);
       }
+      function isSeasonNavigation(el) {
+        let node = el;
+        for (let depth = 0; node && node !== document.body && depth < 6; depth++, node = node.parentElement) {
+          if (depth === 0 && isSeasonControl(node)) return true;
+          const identity = ((node.id || '') + ' ' +
+            (node.className && node.className.baseVal ? node.className.baseVal : node.className || '')).toLowerCase();
+          if (/temporada|season/.test(identity)) return true;
+          if (node.matches('[role="listbox"], [role="option"], [role="menu"], [role="menuitem"]') &&
+              (node.closest('[class*="dropdown" i], [class*="select" i], [class*="season" i], [class*="temporada" i]') ||
+               /temporada|season/i.test(node.innerText || ''))) return true;
+        }
+        return false;
+      }
       let pendingSeasonControl = null;
       let seasonFocusAttempts = 0;
       function scheduleEpisodeFocus(control) {
@@ -704,6 +717,7 @@ class MainActivity : AppCompatActivity() {
           return;
         }
         if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        if (isSeasonNavigation(active)) return;
         if (active && (active.tagName === 'IFRAME' || active.tagName === 'VIDEO' ||
             active.closest && active.closest('[class*="player" i], [id*="player" i], .video-js, .plyr'))) return;
         const openMenus = menus();
@@ -713,12 +727,6 @@ class MainActivity : AppCompatActivity() {
             e.stopPropagation();
             return;
           }
-        }
-        if (e.key === 'ArrowDown' && isSeasonControl(active) &&
-            openMenus.length === 0 && focusFirstEpisode(active)) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
         }
         if (moveFocus(e.key, document)) {
           e.preventDefault();

@@ -16,11 +16,12 @@ O workflow **Build APK** compila um APK ao enviar alterações para `main` ou ao
 
 O workflow usa Gradle 8.7 e Android SDK 34; não é necessário instalar o Android Studio localmente.
 
-## Versão 1.0.20
+## Versão 1.0.21
 
-- `versionCode`: 18
-- `versionName`: 1.0.20
-- Preserva as setas nativas do seletor de temporada e tenta focar o primeiro episódio quando a lista atualiza.
+- `versionCode`: 19
+- `versionName`: 1.0.21
+- Não intercepta as setas do D-pad quando o foco está no seletor/menu de temporadas; a navegação fica com o site/WebView.
+- Após a seleção, tenta focar o primeiro episódio quando a lista atualiza.
 - Mantém foco e navegação do D-pad dentro do player de vídeo/iframe e tenta iniciar a reprodução ao selecionar um episódio.
 - Mantém aceleração por hardware para WebView e reprodução de vídeo.
 - Amplia o foco do D-pad para itens de episódio e controles personalizados e ativa vídeo HTML5 com OK/Enter.
